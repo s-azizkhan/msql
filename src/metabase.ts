@@ -11,10 +11,19 @@ export class Metabase {
 
   private async request<T>(method: string, endpoint: string, body?: unknown): Promise<T> {
     const headers: Record<string,string> = { "Content-Type": "application/json" };
-    if (this.token) headers[this.apiKey ? "X-API-KEY" : "X-Metabase-Session"] = this.token;
+    if (this.token && this.apiKey) headers["X-API-KEY"] = this.token;
+    else if (this.token?.includes("=")) {
+      // browser cookie string: carries Cloudflare Access CF_Authorization
+      headers["Cookie"] = this.token;
+      const s = this.token.match(/metabase\.SESSION=([^;\s]+)/)?.[1];
+      if (s) headers["X-Metabase-Session"] = s;
+    } else if (this.token) headers["X-Metabase-Session"] = this.token;
     const res = await fetch(this.baseUrl + endpoint, {
-      method, headers, body: body === undefined ? undefined : JSON.stringify(body)
+      method, headers, body: body === undefined ? undefined : JSON.stringify(body), redirect: "manual"
     });
+    if (res.status >= 300 && res.status < 400) {
+      throw new MetabaseError(401, `Redirected to ${res.headers.get("location")?.split("?")[0]} (Cloudflare Access?). Pass the full browser cookie string: token:'<cookies>'`);
+    }
     const text = await res.text();
     let data: any = null;
     try { data = text ? JSON.parse(text) : null; } catch { data = text; }
